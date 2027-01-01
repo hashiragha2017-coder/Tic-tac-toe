@@ -1,0 +1,313 @@
+
+import android.app.Activity;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.GridLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+public class MainActivity extends Activity {
+
+    // Game State Variables
+    private String currentPlayer = "O"; // Player 1 is O, Player 2/Bot is X
+    private String gameMode = "Single"; // "Single" or "Multi"
+    private String[] board = new String[9];
+    private boolean gameActive = true;
+
+    // UI Elements
+    private Button btnSingle, btnMulti, btnReset;
+    private TextView statusLabel;
+    private Button[] buttons = new Button[9];
+    private Handler handler = new Handler(Looper.getMainLooper());
+    private Random random = new Random();
+
+    // Colors matching your Kivy RGB values
+    private final int COLOR_BG = Color.rgb(242, 242, 242);         // (0.95, 0.95, 0.95)
+    private final int COLOR_TOGGLE_ON = Color.rgb(150, 200, 255);  // Active Mode
+    private final int COLOR_TOGGLE_OFF = Color.rgb(204, 230, 255); // (0.8, 0.9, 1)
+    private final int COLOR_RESET = Color.rgb(255, 153, 153);      // (1, 0.6, 0.6)
+    private final int COLOR_O = Color.rgb(26, 153, 51);            // (0.1, 0.6, 0.2) Greenish
+    private final int COLOR_X = Color.rgb(230, 51, 51);            // (0.9, 0.2, 0.2) Reddish
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        // Enforce Orientation Rules based on device type (Tablet vs Phone)
+        int screenSize = getResources().getConfiguration().screenLayout & Configuration.SCREENLAYOUT_SIZE_MASK;
+        boolean isTablet = screenSize >= Configuration.SCREENLAYOUT_SIZE_LARGE;
+        if (isTablet) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+        }
+
+        // Initialize empty board
+        for (int i = 0; i < 9; i++) {
+            board[i] = "";
+        }
+
+        // Root Vertical Layout (BoxLayout orientation='vertical')
+        LinearLayout rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setBackgroundColor(COLOR_BG);
+        rootLayout.setWeightSum(1.0f);
+
+        // 1. Top Control Bar (size_hint_y = 0.15)
+        LinearLayout controlBar = new LinearLayout(this);
+        controlBar.setOrientation(LinearLayout.HORIZONTAL);
+        int pad10 = dpToPx(8);
+        controlBar.setPadding(pad10, pad10, pad10, pad10);
+        LinearLayout.LayoutParams controlParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.15f);
+        controlBar.setLayoutParams(controlParams);
+
+        btnSingle = createControlButton("Single Player (Bot)", COLOR_TOGGLE_ON);
+        btnMulti = createControlButton("Multiplayer", COLOR_TOGGLE_OFF);
+        btnReset = createControlButton("Restart", COLOR_RESET);
+
+        btnSingle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                gameMode = "Single";
+                btnSingle.setBackgroundColor(COLOR_TOGGLE_ON);
+                btnMulti.setBackgroundColor(COLOR_TOGGLE_OFF);
+                resetGame();
+            }
+        });
+
+        btnMulti.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                gameMode = "Multi";
+                btnMulti.setBackgroundColor(COLOR_TOGGLE_ON);
+                btnSingle.setBackgroundColor(COLOR_TOGGLE_OFF);
+                resetGame();
+            }
+        });
+
+        btnReset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                resetGame();
+            }
+        });
+
+        controlBar.addView(btnSingle);
+        controlBar.addView(btnMulti);
+        controlBar.addView(btnReset);
+        rootLayout.addView(controlBar);
+
+        // 2. Status Label (size_hint_y = 0.10)
+        statusLabel = new TextView(this);
+        statusLabel.setText("Player 1 (O) Turn");
+        statusLabel.setTextColor(Color.rgb(25, 25, 25));
+        statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        statusLabel.setTypeface(null, Typeface.BOLD);
+        statusLabel.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.10f);
+        statusLabel.setLayoutParams(statusParams);
+        rootLayout.addView(statusLabel);
+
+        // 3. Grid Layout for Tic Tac Toe Board (size_hint_y = 0.75)
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(3);
+        grid.setRowCount(3);
+        grid.setPadding(pad10, pad10, pad10, pad10);
+        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.75f);
+        grid.setLayoutParams(gridParams);
+
+        int margin5 = dpToPx(5);
+        for (int i = 0; i < 9; i++) {
+            final int idx = i;
+            Button btn = new Button(this);
+            btn.setText("");
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
+            btn.setTypeface(null, Typeface.BOLD);
+            btn.setBackgroundColor(Color.WHITE);
+            btn.setTextColor(Color.BLACK);
+
+            GridLayout.LayoutParams cellParams = new GridLayout.LayoutParams();
+            cellParams.width = 0;
+            cellParams.height = 0;
+            cellParams.columnSpec = GridLayout.spec(i % 3, 1f);
+            cellParams.rowSpec = GridLayout.spec(i / 3, 1f);
+            cellParams.setMargins(margin5, margin5, margin5, margin5);
+            btn.setLayoutParams(cellParams);
+
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    onTileClick(idx);
+                }
+            });
+
+            grid.addView(btn);
+            buttons[i] = btn;
+        }
+
+        rootLayout.addView(grid);
+        setContentView(rootLayout);
+    }
+
+    private Button createControlButton(String text, int bgColor) {
+        Button btn = new Button(this);
+        btn.setText(text);
+        btn.setTextColor(Color.BLACK);
+        btn.setBackgroundColor(bgColor);
+        btn.setAllCaps(false);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        int margin = dpToPx(4);
+        params.setMargins(margin, 0, margin, 0);
+        btn.setLayoutParams(params);
+        return btn;
+    }
+
+    private void onTileClick(int idx) {
+        if (!gameActive || !board[idx].equals("")) {
+            return;
+        }
+
+        // Prevent human from clicking while Bot is thinking
+        if (gameMode.equals("Single") && currentPlayer.equals("X")) {
+            return;
+        }
+
+        makeMove(idx, currentPlayer);
+
+        if (checkWinner(board, currentPlayer)) {
+            endGame(currentPlayer.equals("O") ? "Player 1 (O) Wins!" : "Player 2 (X) Wins!");
+            return;
+        } else if (isBoardFull()) {
+            endGame("It's a Tie!");
+            return;
+        }
+
+        if (gameMode.equals("Multi")) {
+            currentPlayer = currentPlayer.equals("O") ? "X" : "O";
+            statusLabel.setText(currentPlayer.equals("O") ? "Player 1 (O) Turn" : "Player 2 (X) Turn");
+        } else {
+            currentPlayer = "X";
+            statusLabel.setText("Bot (X) is thinking...");
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    botMove();
+                }
+            }, 300); // 0.3 seconds delay just like Kivy Clock
+        }
+    }
+
+    private void makeMove(int idx, String player) {
+        board[idx] = player;
+        buttons[idx].setText(player);
+        if (player.equals("O")) {
+            buttons[idx].setTextColor(COLOR_O);
+        } else {
+            buttons[idx].setTextColor(COLOR_X);
+        }
+    }
+
+    private void botMove() {
+        if (!gameActive) return;
+
+        int move = findBestMove();
+        if (move != -1) {
+            makeMove(move, "X");
+        }
+
+        if (checkWinner(board, "X")) {
+            endGame("Bot (X) Wins!");
+            return;
+        } else if (isBoardFull()) {
+            endGame("It's a Tie!");
+            return;
+        }
+
+        currentPlayer = "O";
+        statusLabel.setText("Player 1 (O) Turn");
+    }
+
+    private int findBestMove() {
+        // 1. Win if possible
+        for (int i = 0; i < 9; i++) {
+            if (board[i].equals("")) {
+                String[] copy = board.clone();
+                copy[i] = "X";
+                if (checkWinner(copy, "X")) return i;
+            }
+        }
+        // 2. Block player if possible
+        for (int i = 0; i < 9; i++) {
+            if (board[i].equals("")) {
+                String[] copy = board.clone();
+                copy[i] = "O";
+                if (checkWinner(copy, "O")) return i;
+            }
+        }
+        // 3. Random empty tile
+        List<Integer> empty = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            if (board[i].equals("")) empty.add(i);
+        }
+        if (empty.isEmpty()) return -1;
+        return empty.get(random.nextInt(empty.size()));
+    }
+
+    private boolean checkWinner(String[] b, String p) {
+        int[][] ways = {
+            {0, 1, 2}, {3, 4, 5}, {6, 7, 8},
+            {0, 3, 6}, {1, 4, 7}, {2, 5, 8},
+            {0, 4, 8}, {2, 4, 6}
+        };
+        for (int[] w : ways) {
+            if (b[w[0]].equals(p) && b[w[1]].equals(p) && b[w[2]].equals(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isBoardFull() {
+        for (String cell : board) {
+            if (cell.equals("")) return false;
+        }
+        return true;
+    }
+
+    private void endGame(String message) {
+        statusLabel.setText(message);
+        gameActive = false;
+    }
+
+    private void resetGame() {
+        handler.removeCallbacksAndMessages(null);
+        for (int i = 0; i < 9; i++) {
+            board[i] = "";
+            buttons[i].setText("");
+            buttons[i].setBackgroundColor(Color.WHITE);
+        }
+        currentPlayer = "O";
+        gameActive = true;
+        statusLabel.setText("Player 1 (O) Turn");
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+}
